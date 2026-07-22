@@ -1,0 +1,11 @@
+filing_id,business_id,state,entity_type,plan_tier,due_date,submission_date,filing_status,failure_reason,fee_amount,payment_status,days_relative_to_due
+ftl_000,biz_74092,TX,Corp,Grow,2026-06-20,2026-06-11,failed,,140,paid,156
+ftl_001,biz_20118,NC,LLC,Grow,2026-03-22,,pending,,65,pending,66
+ftl_002,biz_30214,nv,Corp,Grow,2026-01-31,,pending,,150,pending,16
+ftl_003,biz_92361,NY,LLC,Grow,2025-08-19,2025-08-19,filed,,100,paid,-149
+ftl_004,biz_24383,IL,LLC,Grow,2025-08-14,2025-08-06,filed,,100,paid,-154
+ftl_005,biz_90589,NV,LLC,Scale,2025-08-14,2025-08-07,filed,,75,paid,-154
+ftl_006,biz_20479,AZ,LP,Grow,2026-04-14,,pending,,145,paid,89
+ftl_007,biz_82776,DE,LLC,Starter,2026-05-24,,pending,,75,paid,129
+ftl_008,biz_56088,NY,LLC,Grow,2026-01-22,,pending,,100,pending,7
+ftl_009,biz_34114,NV,LLC,Starter,2025-10-22,,failed,deadline_missed,75,pending,-85
