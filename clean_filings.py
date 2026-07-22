@@ -72,7 +72,9 @@ def verify_snapshot_date(due, days_relative):
 
 
 def main():
-    df = pd.read_csv(INPUT_PATH, dtype=str)
+    # keep_default_na=False so literal strings like "N/A" survive to be
+    # validated by this script's own rules; only truly empty cells are null.
+    df = pd.read_csv(INPUT_PATH, dtype=str, keep_default_na=False, na_values=[""])
     n_rows = len(df)
     flags = {}  # name -> boolean Series
 
@@ -114,9 +116,11 @@ def main():
     days_relative = pd.to_numeric(df["days_relative_to_due"], errors="coerce")
     derived_snapshot, candidates = verify_snapshot_date(df["due_date"], days_relative)
     if derived_snapshot != SNAPSHOT_DATE:
-        print(f"WARNING: derived snapshot {derived_snapshot.date()} differs from "
-              f"SNAPSHOT_DATE constant {SNAPSHOT_DATE.date()}; "
-              f"SNAPSHOT_DATE is used for days_until_due.")
+        print(f"ERROR: derived snapshot {derived_snapshot.date()} differs from "
+              f"SNAPSHOT_DATE constant {SNAPSHOT_DATE.date()}. The data "
+              f"consistently disagrees with the constant; refusing to compute "
+              f"days_until_due. No output written.")
+        sys.exit(1)
     flags["dq_days_relative_mismatch"] = candidates.ne(derived_snapshot).reindex(
         df.index, fill_value=False)
     df = df.drop(columns=["days_relative_to_due"])

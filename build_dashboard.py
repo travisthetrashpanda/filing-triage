@@ -28,10 +28,15 @@ def main():
     rows = list(csv.DictReader(open(CSV_PATH, newline="")))
 
     # Derive the snapshot date: days_until_due = due_date - snapshot, so
-    # snapshot = due_date - days_until_due. It must be identical for every row;
-    # if not, the data contradicts the spec's assumption and we stop.
+    # snapshot = due_date - days_until_due. Rows with a blank due_date or
+    # blank days_until_due can't contribute and are skipped here (they are
+    # still embedded, with due_date as null — the dashboard routes them to
+    # RED for review). The derived date must be identical for every
+    # remaining row; if not, the data contradicts the spec and we stop.
     snapshots = set()
     for r in rows:
+        if not r["due_date"] or not r["days_until_due"]:
+            continue
         due = datetime.date.fromisoformat(r["due_date"])
         snapshots.add(due - datetime.timedelta(days=int(r["days_until_due"])))
     if len(snapshots) != 1:
@@ -41,6 +46,7 @@ def main():
     data = []
     for r in rows:
         rec = {f: r[f] for f in FIELDS}
+        rec["due_date"] = r["due_date"] or None
         rec["dq_failed_but_paid"] = r["dq_failed_but_paid"] == "True"
         data.append(rec)
 
@@ -272,6 +278,10 @@ const DATA = __DATA_JSON__;
  *
  * GREEN (no action): everything else — filed rows and pending rows due more
  *   than 30 days out.
+ *
+ * NULL due_date: a filing whose deadline is unknown cannot be safely
+ *   deprioritized, so a pending row with due_date null goes RED for review
+ *   and sorts to the top of the queue, before the most overdue rows.
  * ===================================================================== */
 
 const TIER_RANK = { Scale: 0, Grow: 1, Starter: 2 }; // lower = higher priority
@@ -291,6 +301,8 @@ const ACTIONS = {
 };
 function recommendedAction(r) {
   if (r.failure_reason && ACTIONS[r.failure_reason]) return ACTIONS[r.failure_reason];
+  // No deadline to confirm payment against — needs review first.
+  if (r.filing_status === "pending" && r.due_date === null) return "Review";
   if (r.filing_status === "pending" && r.payment_status === "pending") return "Confirm payment before deadline";
   return "Review";
 }
@@ -298,6 +310,7 @@ function recommendedAction(r) {
 // Whole-day difference (UTC-safe: ISO date strings parse as UTC midnight).
 const MS_DAY = 86400000;
 function daysUntil(dueISO, asOfISO) {
+  if (dueISO === null) return null;
   return Math.round((Date.parse(dueISO) - Date.parse(asOfISO)) / MS_DAY);
 }
 
@@ -310,6 +323,9 @@ function isRisky(r) {
 function classify(r, asOf) {
   const d = daysUntil(r.due_date, asOf);
   if (r.filing_status === "failed" || r.filing_status === "rejected") return "red";
+  // Unknown deadline: can't be deprioritized, so red for review.
+  // (Checked before the numeric comparisons — null would coerce to 0.)
+  if (r.filing_status === "pending" && d === null) return "red";
   if (r.filing_status === "pending" && d <= 5) return "red";
   if (r.filing_status === "pending" && d <= 30) return "yellow";
   return "green";
@@ -333,6 +349,7 @@ function passesFilters(r) {
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
 
 function dueCell(d) {
+  if (d === null) return "no due date";
   if (d < 0)  return '<span class="overdue">' + (-d) + 'd overdue</span>';
   if (d === 0) return '<span class="duetoday">due today</span>';
   return 'due in ' + d + 'd';
@@ -345,7 +362,7 @@ function renderTable(el, rows) {
   const body = rows.map(r => {
     const d = daysUntil(r.due_date, asOf);
     return "<tr><td>" + esc(r.filing_id) + "</td><td>" + esc(r.business_id) + "</td><td>" + esc(r.state)
-      + "</td><td>" + esc(r.entity_type) + "</td><td>" + esc(r.plan_tier) + "</td><td class=num>" + esc(r.due_date)
+      + "</td><td>" + esc(r.entity_type) + "</td><td>" + esc(r.plan_tier) + "</td><td class=num>" + (r.due_date === null ? "—" : esc(r.due_date))
       + "</td><td class=num>" + dueCell(d) + "</td><td>" + esc(r.filing_status)
       + '</td><td><span class="reason">' + esc(r.failure_reason || "—") + "</span></td><td>" + esc(r.payment_status)
       + '</td><td><span class="action">' + esc(recommendedAction(r)) + "</span></td></tr>";
@@ -358,10 +375,13 @@ function render() {
   const buckets = { red: [], yellow: [], green: [] };
   for (const r of visible) buckets[classify(r, asOf)].push(r);
 
-  // RED: most overdue first (smallest daysUntil), then tier Scale > Grow > Starter.
-  buckets.red.sort((a, b) =>
-    daysUntil(a.due_date, asOf) - daysUntil(b.due_date, asOf)
-    || TIER_RANK[a.plan_tier] - TIER_RANK[b.plan_tier]);
+  // RED: null due dates first (unknown deadline outranks known overdue),
+  // then most overdue first (smallest daysUntil), then tier Scale > Grow > Starter.
+  buckets.red.sort((a, b) => {
+    const da = daysUntil(a.due_date, asOf), db = daysUntil(b.due_date, asOf);
+    if ((da === null) !== (db === null)) return da === null ? -1 : 1;
+    return (da - db) || TIER_RANK[a.plan_tier] - TIER_RANK[b.plan_tier];
+  });
   // YELLOW: risk-flagged rows first, then soonest due, then tier tie-break.
   buckets.yellow.sort((a, b) =>
     (isRisky(b) ? 1 : 0) - (isRisky(a) ? 1 : 0)
